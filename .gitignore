@@ -1,0 +1,22 @@
+# 개인 데이터는 JSS_HOME(~/.jss)에 둔다. 실수로 이 폴더에 만들었을 때를 위한 안전망.
+/config.json
+/evidence_bank.json
+/.jss/
+cache/
+profile.json
+collect.json
+*_prep_handoff.json
+*_essays.json
+*_기획검토.md
+*.docx
+*.pdf
+scan*.json
+*.fields.json
+
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+out/

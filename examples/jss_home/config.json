@@ -1,0 +1,12 @@
+{
+ "postings_dir": "postings",
+ "sources_dir": "sources",
+ "sources": ["경력정리.md"],
+ "confirmed_facts": "경험_사용자확인_사실.md",
+ "gdocs": {},
+ "source_aliases": {"예시제약": ["예시제약"], "예시교육원": ["예시교육원"]},
+ "dx_tool_markers": ["점검\\s*자동화\\s*서식"],
+ "redlines": [
+  {"pattern": "단독으로\\s*(?:고장|원인)", "message": "선임과 함께 확인한 일이므로 단독 수행으로 쓰지 않음"}
+ ]
+}

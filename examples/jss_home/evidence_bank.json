@@ -1,0 +1,28 @@
+{
+ "about": "가상의 예시. fact = 계획·초안이 인용하는 줄, quote = 소스 문서에 있는 원문(실행할 때마다 대조함).",
+ "evidence": [
+  {
+   "ev_id": "EV-01-01", "exp_id": "EXP-01", "scene_id": "SCENE-01-01", "exp_category": "OTHER",
+   "title_ko": "예시제약 - 보관고 온도 기록 이상 확인", "source_org": "예시제약", "source_aliases": ["예시제약"],
+   "source_file": "경력정리.md", "role_scope": "assisted",
+   "facts": [
+    {"fact": "예시제약 품질관리부 인턴 때 시약 보관고 온도 기록이 사흘 연속 같은 값인 것을 발견함", "quote": "보관고 온도 기록이 사흘 연속 같은 값인 것을 발견함"},
+    {"fact": "자동 기록 장치의 원자료를 내려받아 수기 기록지와 대조함", "quote": "자동 기록 장치의 원자료를 내려받아 수기 기록지와 대조함"},
+    {"fact": "장치의 원자료가 사흘 전부터 같은 값에서 멈춰 있었음", "quote": "장치의 원자료가 사흘 전부터 같은 값에서 멈춰 있었음"},
+    {"fact": "선임과 함께 표준 온도계로 보관고 온도를 직접 재서 장치 고장을 확인함", "quote": "선임과 함께 표준 온도계로 보관고 온도를 직접 재서 장치 고장을 확인함"},
+    {"fact": "고장을 보고한 뒤 장치를 교체하고, 일일 점검표에 원자료 갱신 시각을 적는 칸을 추가함", "quote": "고장을 보고한 뒤 장치를 교체하고, 일일 점검표에 원자료 갱신 시각을 적는 칸을 추가함"}
+   ],
+   "forbidden_verbs": ["단독 완료", "최종 승인"], "immutable_numbers": [], "gmp_translation_note": "인턴 범위: 선임과 함께 확인"
+  },
+  {
+   "ev_id": "EV-02-01", "exp_id": "EXP-02", "scene_id": "SCENE-02-01", "exp_category": "BOOTCAMP_PRACTICUM",
+   "title_ko": "예시교육원 - 모의 제조기록서 교차 검토", "source_org": "예시교육원", "source_aliases": ["예시교육원"],
+   "source_file": "경력정리.md", "role_scope": "coursework_team",
+   "facts": [
+    {"fact": "모의 제조기록서를 작성하고 조원의 기록과 교차 검토함", "quote": "모의 제조기록서를 작성하고 조원의 기록과 교차 검토함"},
+    {"fact": "기록 누락 2건을 찾아 정정 절차에 따라 수정함", "quote": "기록 누락 2건을 찾아 정정 절차에 따라 수정함"}
+   ],
+   "forbidden_verbs": ["실제 GMP 제조"], "immutable_numbers": ["2건"], "gmp_translation_note": "교육 실습으로만 표현"
+  }
+ ]
+}
