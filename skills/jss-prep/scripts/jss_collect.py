@@ -98,6 +98,12 @@ def check_bank(corpus: dict[str, str]) -> list[str]:
     return bad
 
 
+def said_lines(text: str) -> list[dict]:
+    """'- [2026-12-23] 경험 | 항목 | "말 그대로"' -> what the applicant has said, in file order (USER#n)."""
+    rows = re.findall(r'^- \[([\d-]+)\]\s*([^|]+)\|([^|]+)\|\s*"(.+)"\s*$', text, re.M)
+    return [{"date": d, "about": a.strip(), "item": i.strip(), "words": w.strip()} for d, a, i, w in rows]
+
+
 def norm_company(s: str) -> str:
     return re.sub(r"\(주\)|㈜|주식회사|[\s._-]", "", s).lower()
 
@@ -164,10 +170,14 @@ def main() -> int:
     pfile = a.prompts or (folder / "자소서_문항.txt" if folder else None)
     head, qs = parse_prompts(pfile.read_text(encoding="utf-8-sig")) if pfile and pfile.exists() else ({}, [])
     images = sorted(str(p) for p in folder.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".pdf")) if folder else []
+    for i in [i for i in images if not Path(i).read_bytes()[:4].startswith((b"\x89PNG", b"\xff\xd8", b"%PDF"))]:
+        images.remove(i)
+        notes.append(f"{Path(i).name}: 이름만 이미지이고 내용은 이미지가 아님 → 공고를 다시 받는다. 담당업무를 짐작하지 않는다")
     a.out.mkdir(parents=True, exist_ok=True)
+    said = said_lines(corpus.get(CONFIRMED, ""))
     out = a.out / "collect.json"
     out.write_text(json.dumps({"company": folder.name if folder else a.company, "folder": str(folder or ""), "head": head,
-                               "questions": qs, "images": images}, ensure_ascii=False, indent=1), encoding="utf-8")
+                               "questions": qs, "said": said, "images": images}, ensure_ascii=False, indent=1), encoding="utf-8")
 
     print(f"# {folder.name if folder else a.company} — {head.get('지원직무', '직무 미확인')} / 마감 {head.get('접수마감', '?')}")
     if not folder:
@@ -186,8 +196,11 @@ def main() -> int:
         print(f"{ev['ev_id']} [{ev['exp_category']}/{ev['role_scope']}] {ev['title_ko']}" + (f" ※{ev['gmp_translation_note']}" if ev["gmp_translation_note"] else ""))
         for i, f in enumerate(ev["facts"], 1):
             print(f"  #{i} {f['fact']}" + (" [STALE]" if f"{ev['ev_id']}#{i}" in stale else ""))
-    conf = corpus.get(CONFIRMED, "").strip()
-    print("\n## 사용자가 전에 확인해 준 사실 (다시 묻지 말고 user에 그대로 인용)\n" + (conf or "없음"))
+    print("\n## 본인이 전에 한 말 (이유, 하고 싶은 일, 느낀 점은 여기서 먼저 찾는다. 다시 묻지 않는다)")
+    for i, s in enumerate(said, 1):
+        print(f"USER#{i} [{s['about']} / {s['item']}] {s['words']}")
+    if not said:
+        print("없음")
     if notes:
         print("\n## 주의")
         for n in notes:
