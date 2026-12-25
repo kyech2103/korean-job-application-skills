@@ -302,4 +302,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "jss-prep" / "scripts"))
+        try:
+            import updates
+            updates.notice()
+        except ImportError:  # 이 스킬만 따로 설치한 경우
+            pass

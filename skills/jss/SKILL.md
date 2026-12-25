@@ -23,6 +23,8 @@ description: >-
 - **없으면** `jss-prep`을 먼저 실행한다(수집 → plan → 승인).
 - **글 평가만** 요청받으면 문항과 글만 읽고 문단마다 무슨 말로 읽히는지, 문항에 대한 답인지, 어디서 걸리는지 말한다. 파일을 만들지 않는다.
 
+`[UPDATE]` 줄이 나오면 새 버전이 나온 것이다. 할 일을 마친 뒤 함께 나온 명령과 같이 한 줄로 알리고, 사용자가 시킬 때만 실행한다.
+
 ## 1. 쓰기: 명령 1번
 ```powershell
 python "<SKILLS>\jss\scripts\write_essay.py" "<prep_handoff.json>" --work "<scratch>\<기업명>\essay"

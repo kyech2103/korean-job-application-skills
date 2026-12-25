@@ -20,6 +20,8 @@ description: >-
 - 원문 블록은 `profile.json`에서 그대로 넣는다. 손으로 옮겨 적거나 줄이지 않는다. 길이 초과·정보 없음(`ASK`)은 사용자에게 묻는다.
 - 로그인·본인인증·CAPTCHA는 우회하지 않는다. `await task.handOff()` 후 할 일을 알리고, 완료되면 `takeOverTaskSpace()`.
 
+`[UPDATE]` 줄이 나오면 새 버전이 나온 것이다. 할 일을 마친 뒤 함께 나온 명령과 같이 한 줄로 알리고, 사용자가 시킬 때만 실행한다.
+
 ## 1. 준비 (한 턴에 병렬로)
 ```powershell
 python "<SKILLS>\korean-resume-autofill\scripts\master_to_profile.py" "<마스터 시트.md>" --out "<scratch>\profile.json"

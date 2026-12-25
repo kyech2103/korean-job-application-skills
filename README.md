@@ -81,6 +81,21 @@ python skills\jss\scripts\validate_and_build_docx.py out\draft.md --handoff out\
 
 글까지 쓰게 하려면 `python skills\jss\scripts\write_essay.py out\예시바이오_prep_handoff.json --work out\essay`를 실행합니다.
 
+## 새 버전 알림
+
+`master_to_profile.py`, `jss_collect.py`, `write_essay.py`를 실행하면 하루 한 번 GitHub에 새 정식 버전이 있는지 묻고, 있으면 `[UPDATE]` 줄로 알려 줍니다. 저절로 바뀌지는 않습니다. 받으려면 함께 나온 명령을 실행합니다.
+
+```powershell
+python "$HOME\.gemini\config\skills\jss-prep\scripts\updates.py"
+```
+
+- 직접 고친 코드가 있으면 아무것도 바꾸지 않고 멈춥니다. 직접 고친 문서는 그대로 두고 새 내용을 옆에 `.new` 파일로 넣습니다.
+- 개인 자료(`~/.jss`)는 건드리지 않습니다. `tracks.md`에 직접 추가한 직무 규칙도 그대로 남습니다.
+- GitHub에는 버전 번호만 묻고 질문이나 개인 자료는 보내지 않습니다. 끄려면 환경 변수 `NO_UPDATE_NOTIFIER=1`을 설정합니다.
+- **v1.0.0 전에 설치했다면** 알림 기능이 없으므로, 저장소를 새로 받아 설치를 한 번 다시 해야 합니다.
+
+새 버전을 낼 때는 `updates.py`의 `VERSION`을 올려 푸시한 뒤, 같은 숫자의 태그(예: `v1.1.0`)로 GitHub Release를 만듭니다. Release를 만들어야 알림이 갑니다.
+
 ## 확인한 범위
 
 - 가상 예시로 수집부터 Word 생성까지, 그리고 지어낸 숫자·감정·금지 표현이 막히는지, 쓰는 사람에게 경력 문장이 가지 않는지 시험합니다: `python -m unittest discover tests`

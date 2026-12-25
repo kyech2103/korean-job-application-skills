@@ -18,7 +18,7 @@ class Pipeline(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         shutil.copytree(ROOT / "examples" / "jss_home", self.tmp / "home")
-        self.env = {**os.environ, "JSS_HOME": str(self.tmp / "home"), "PYTHONDONTWRITEBYTECODE": "1"}
+        self.env = {**os.environ, "JSS_HOME": str(self.tmp / "home"), "PYTHONDONTWRITEBYTECODE": "1", "NO_UPDATE_NOTIFIER": "1"}
 
     def run_py(self, *args):
         r = subprocess.run([sys.executable, *map(str, args)], capture_output=True, text=True, encoding="utf-8", env=self.env)
