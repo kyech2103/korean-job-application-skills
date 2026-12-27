@@ -86,7 +86,7 @@ class Pipeline(unittest.TestCase):
                 p.with_name(p.name.replace(".prompt.md", ".answer.json")).write_text(
                     json.dumps(write if step.startswith("write") else read if step == "read" else audit, ensure_ascii=False), encoding="utf-8")
         self.assertEqual(code, 0, out)
-        self.assertEqual(seen, ["write1", "write2", "read", "audit0"])
+        self.assertEqual(sorted(seen), ["audit", "read", "write1", "write2"])
         self.assertIn("완료", out)
 
     def test_changed_source_is_flagged(self):

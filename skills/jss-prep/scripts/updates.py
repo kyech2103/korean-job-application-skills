@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 REPO = "kyech2103/korean-job-application-skills"
-VERSION = "1.0.0"  # 정식 버전을 낼 때 태그와 같은 숫자로 올린다
+VERSION = "1.1.0"  # 정식 버전을 낼 때 태그와 같은 숫자로 올린다
 HERE = Path(__file__).resolve().parent
 CLONE = HERE.parents[2]
 # 저장소의 파일 → 설치된 폴더(세 스킬이 나란히 있는 곳). 개인 자료(~/.jss)는 건드리지 않는다

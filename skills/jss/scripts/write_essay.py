@@ -5,9 +5,10 @@
 
 The writer gets the plan as spoken notes (who this person is, what they answer, each story as situation, judgment,
 action, result) and the applicant's own words, never the list of resume lines: shown finished lines, it copies them.
-write (2 drafts) -> a reader who never saw the plan reacts -> the writer rewrites -> a new reader keeps the better one
--> a fact checker, who does see the resume lines, compares every sentence, and validate_and_build_docx.py checks what
-code can decide -> only the wrong sentences are repaired -> a reader reports on the repaired text.
+write (2 drafts) -> a reader who never saw the plan reacts -> the writer rewrites -> a new reader keeps the better one,
+while a fact checker, who does see the resume lines, already compares every sentence of the rewrite -> validate_and_build_docx.py
+checks what code can decide -> only the questions with wrong sentences are repaired and checked again -> a reader reports on
+the repaired text. Progress is printed step by step; two questions take about 12 minutes, four about 18.
 
 --engine agy    each step is one `agy -p` call in a new conversation.
 --engine files  no model is called: prompts are left in <work>/steps/*.prompt.md. Put the JSON answer next to each as
@@ -15,7 +16,7 @@ code can decide -> only the wrong sentences are repaired -> a reader reports on 
 Answers are cached, so re-running continues where it stopped. Exit 0 = draft.md ready, 3 = answers needed, 1 = facts still wrong.
 """
 from __future__ import annotations
-import argparse, difflib, hashlib, json, re, subprocess, sys
+import argparse, difflib, hashlib, json, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -65,7 +66,7 @@ FIX = """너는 아래 일을 직접 겪은 지원자다. {job}에 낸 네 답�
 
 {questions}
 
-지적된 문장만 땜질하지 말고, 왜 그렇게 읽혔는지 생각해서 필요하면 문단을 다시 쓴다. 지적이 맞지 않으면 그대로 둔다. 읽는 사람을 이해시키려고 없는 사실을 보태지 않는다. 설명이 모자란 이야기는 덜어 낸다. 고칠 것이 없는 문항도 그대로 돌려준다. 문단은 빈 줄로 나누고, title은 22자 이내로 괄호 없이 쓴다.
+지적된 문장만 땜질하지 말고, 왜 그렇게 읽혔는지 생각해서 필요하면 문단을 다시 쓴다. 지적이 맞지 않으면 그대로 둔다. 읽는 사람을 이해시키려고 없는 사실을 보태지 않는다. 설명이 모자란 이야기는 덜어 낸다. 새로 쓰거나 바꾼 문장은 하나씩 메모와 네가 한 말에서 근거를 찾아 보고, 없으면 쓰지 않는다. 무엇을 얼마나 했는지, 누가 했는지, 무엇 때문에 했는지를 바꾸지 않는다. 공고의 담당업무는 앞으로 할 일이지 이미 해 봤거나 할 줄 아는 일이 아니다. 고칠 것이 없는 문항도 그대로 돌려준다. 문단은 빈 줄로 나누고, title은 22자 이내로 괄호 없이 쓴다.
 
 {voice}"""
 REPAIR = """{job}에 낼 네 답변을 네 경력 자료와 대조했더니 사실과 다른 문장이 나왔다. {no_tools}
@@ -75,53 +76,101 @@ REPAIR = """{job}에 낼 네 답변을 네 경력 자료와 대조했더니 사�
 지적된 문장만 고친다. 지적한 내용은 메모에 있더라도 사실이 아니니 빼거나 지적대로 바로잡고, 비슷한 말로 바꿔 다시 넣지 않는다. 문장을 뺀 자리는 앞뒤가 이어지게 다듬는다. 나머지 문장은 글자 그대로 둔다. title은 22자 이내로 괄호 없이 쓴다.
 
 {voice}"""
-AUDIT = """사실 확인만 한다. 글솜씨는 보지 않는다. {no_tools} 답변의 모든 문장을 빠짐없이 순서대로, 글자를 바꾸지 말고 옮겨 적고 그 문항의 사실과 대조한다.
+AUDIT = """사실 확인만 한다. 글솜씨는 보지 않는다. {no_tools} 답변의 모든 문장을 빠짐없이 순서대로, 글자를 바꾸지 말고 옮겨 적고 사실과 대조한다. '대조할 문장'이 따로 적혀 있으면 그 문장만 옮겨 적고, 답변의 나머지는 앞뒤 뜻을 볼 때만 쓴다.
+지원하는 자리는 {job}이다. 입사해서 이 일을 하겠다는 말은 틀린 것이 아니다. 이 일을 이미 해 봤거나 할 줄 안다고 했으면 사실에 있어야 한다.
+사실은 '그 문항의 사실'과 맨 끝의 '그 밖의 경력 자료' 어느 쪽에 있어도 된다. 다만 다른 회사나 다른 직무에 지원하며 한 말은 이 회사에 지원한 이유의 근거가 아니다.
 ref: 그 문장이 말하는 사실의 번호. 앞으로 하고 싶은 일이거나 바로 앞 사실에서 나오는 생각이면 빈 목록.
 wrong: 문항이 고르라고 한 것을 고른 말("가장 ~한 경험")은 틀린 것이 아니다. 사실에 없는 행동, 수치, 결과, 감정, 계기, 빈도, 습관이 들어 있거나 순서, 원인, 주체, 범위가 사실과 다르면 무엇이 다른지 적는다. 쉬운 말로 바꾼 것은 뜻이 같으면 문제가 아니다. 문제가 없으면 빈 문자열.
 
-{essays}"""
+{essays}
+
+그 밖의 경력 자료:
+{others}"""
 
 
 class NeedAnswers(Exception):
     pass
 
 
+def covers(a: dict, schema: dict, ns: set[int], k: int) -> None:
+    """An answer that skips a question or points at a version that is not there would only fail later, so refuse it here."""
+    assert isinstance(a, dict), "JSON 객체가 아님"
+    assert all(x in a for x in schema["required"]), f"빠진 칸: {[x for x in schema['required'] if x not in a]}"
+    rows = a["answers"] if "answers" in a else a.get("questions")
+    if rows is not None:
+        assert ns <= {x["n"] for x in rows}, f"빠진 문항: {sorted(ns - {x['n'] for x in rows})}"
+    for x in a.get("questions", []):
+        assert 1 <= x["best"] <= k and any(v["version"] == x["best"] for v in x["versions"]), f"문항 {x['n']}의 best가 없는 답변을 가리킴"
+
+
 class Engine:
     def __init__(self, work: Path, kind: str, model: str):
         self.dir, self.kind, self.model = work / "steps", kind, model
+        self.t0, self.lock = time.time(), threading.Lock()
         (self.dir / "empty").mkdir(parents=True, exist_ok=True)
 
-    def ask(self, name: str, prompt: str, schema: dict) -> dict:
-        key = f"{name}-{hashlib.sha1(prompt.encode()).hexdigest()[:8]}"
-        ans = self.dir / f"{key}.answer.json"
-        if not ans.exists() and self.kind == "agy":
-            sf = self.dir / f"{key}.schema.json"
-            sf.write_text(json.dumps(schema), encoding="utf-8")
+    def say(self, text: str) -> None:
+        m, sec = divmod(int(time.time() - self.t0), 60)
+        with self.lock:
+            print(f"[{m:02d}:{sec:02d}] {text}", flush=True)
+
+    def call(self, name: str, prompt: str, schema: dict, sf: Path) -> tuple[dict | None, str]:
+        try:
             r = subprocess.run(["agy", "-p", prompt, "--model", self.model, "--new-project", "--disable-slash-commands", "--output-format", "json",
                                 "--json-schema", str(sf), "--print-timeout", "400s"], capture_output=True, text=True, encoding="utf-8",
-                               cwd=self.dir / "empty", stdin=subprocess.DEVNULL)
-            try:
-                d = json.loads(r.stdout)
-                a = d.get("structured_output") or d.get("response")
-                a = json.loads(a) if isinstance(a, str) else a
-                assert all(k in a for k in schema["required"])
-                ans.write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
-            except Exception:
-                why = re.search(r'"error":"([^"]+)"', r.stdout)
-                print(f"[agy 실패] {name}: {why.group(1) if why else (r.stderr or r.stdout)[:200]}", file=sys.stderr)
-        if not ans.exists():
-            (self.dir / f"{key}.prompt.md").write_text(
-                prompt + "\n\n---\n아래 JSON 스키마에 맞는 JSON만 " + f"`{ans}` 에 저장한다.\n" + json.dumps(schema, ensure_ascii=False), encoding="utf-8")
-            raise NeedAnswers(str(self.dir / f"{key}.prompt.md"))
-        return json.loads(ans.read_text(encoding="utf-8-sig"))
+                               errors="replace", cwd=self.dir / "empty", stdin=subprocess.DEVNULL, timeout=430)
+        except subprocess.TimeoutExpired:
+            return None, "430초 안에 답이 없음"
+        except OSError as e:  # agy not installed, or a prompt longer than a Windows command line
+            return None, f"agy를 실행하지 못함: {e}"
+        try:
+            d = json.loads(r.stdout)
+            a = d.get("structured_output") or d.get("response")
+            if a is None:
+                return None, str(d.get("error") or r.stderr or r.stdout or "빈 답")[:200]
+            return (json.loads(a) if isinstance(a, str) else a), ""
+        except (ValueError, AttributeError):
+            why = re.search(r'"error":\s*"([^"]+)"', r.stdout)
+            return None, why.group(1) if why else (r.stderr or r.stdout or "빈 답")[:200]
 
-    def ask_all(self, jobs: list[tuple[str, str, dict]]) -> list[dict]:
+    def ask(self, name: str, prompt: str, schema: dict, ns: set[int] = frozenset(), k: int = 9) -> dict:
+        key = f"{name}-{hashlib.sha1(prompt.encode()).hexdigest()[:8]}"
+        ans, why = self.dir / f"{key}.answer.json", ""
+        if not ans.exists() and self.kind == "agy":
+            sf, t = self.dir / f"{key}.schema.json", time.time()
+            sf.write_text(json.dumps(schema), encoding="utf-8")
+            for _ in range(2):  # one more try: a dropped connection is common, a used-up quota does not come back
+                a, why = self.call(name, prompt, schema, sf)
+                if a is not None:
+                    try:
+                        covers(a, schema, ns, k)
+                        ans.write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
+                        self.say(f"{name} ({time.time() - t:.0f}초)")
+                        break
+                    except (AssertionError, KeyError, TypeError) as e:
+                        why = f"답이 불완전함: {e}"
+                if re.search(r"quota|exhausted|429|실행하지 못함", why, re.I):
+                    break
+            if not ans.exists():
+                self.say(f"[agy 실패] {name}: {why}")
+        if ans.exists():
+            a = json.loads(ans.read_text(encoding="utf-8-sig"))
+            try:
+                covers(a, schema, ns, k)
+                return a
+            except (AssertionError, KeyError, TypeError) as e:
+                self.say(f"[답 다시 필요] {ans.name}: {e}")
+        (self.dir / f"{key}.prompt.md").write_text(
+            prompt + "\n\n---\n아래 JSON 스키마에 맞는 JSON만 " + f"`{ans}` 에 저장한다.\n" + json.dumps(schema, ensure_ascii=False), encoding="utf-8")
+        raise NeedAnswers(str(self.dir / f"{key}.prompt.md"))
+
+    def ask_all(self, jobs: list[tuple]) -> list[dict]:
         def one(j):
             try:
                 return self.ask(*j)
             except NeedAnswers as e:
                 return e
-        with ThreadPoolExecutor(2) as ex:
+        with ThreadPoolExecutor(8) as ex:
             out = list(ex.map(one, jobs))
         miss = [str(x) for x in out if isinstance(x, NeedAnswers)]
         if miss:
@@ -130,6 +179,12 @@ class Engine:
 
 
 STORY = {"situation": "상황", "judgment": "내 판단", "action": "한 일", "result": "결과"}
+
+
+def budget(max: int, count_mode: str = "chars_with_spaces", **_) -> int:
+    """Characters the writer may use: a byte limit in Korean characters, less a little for the line breaks a web form counts."""
+    per = {"bytes_euckr": 1.8, "bytes_utf8": 2.7}.get(count_mode, 1)
+    return int(max / per * 0.97) // 10 * 10 or max
 
 
 def load_questions(h: dict) -> list[dict]:
@@ -155,7 +210,7 @@ def load_questions(h: dict) -> list[dict]:
             facts += [f"{e}#{i}: {f}" for i, f in enumerate(ev[e]["allowed_facts"], 1)]
         facts += [f"{r}: ({users[r]['fact']}) {users[r]['user_words']}" for r in said]
         facts += [f"{c}: 회사 사실. {co[c]}" for c in q["assigned_co_ids"] if c in co]
-        out.append({"n": q["q_num"], "prompt": q["prompt_verbatim"], "max": q["char_limit"]["max"], "memo": "\n".join(memo), "facts": "\n".join(facts),
+        out.append({"n": q["q_num"], "prompt": q["prompt_verbatim"], "max": budget(**q["char_limit"]), "memo": "\n".join(memo), "facts": "\n".join(facts),
                     "asks": ", ".join(d["demand"] for d in q["demand_map"])})
     return out
 
@@ -196,10 +251,26 @@ def choose(read: dict, versions: list[dict]) -> tuple[dict, dict]:
     return cur, notes
 
 
+def norm(t: str) -> str:
+    return re.sub(r"\W", "", t)
+
+
+def sentences(text: str) -> list[str]:
+    from validate_and_build_docx import split_sentences
+    return [t for para in text.split("\n\n") for t in split_sentences(para.replace("\n", " "))]
+
+
+def other_facts(h: dict, qs: list[dict]) -> str:
+    """What the applicant has done or said beyond the facts given to these questions: true is true, whichever question it was filed under."""
+    seen = "\n".join(q["facts"] for q in qs)
+    out = [f"{e['ev_id']}#{i}: ({e['title_ko']}) {f}" for e in h["evidence_registry"] for i, f in enumerate(e["allowed_facts"], 1)]
+    out += [f"USER#{i}: ({u['fact']}) {u['user_words']}" for i, u in enumerate(h["unresolved_checks"]["user_confirmed_facts"], 1)]
+    return "\n".join(x for x in out if x.split(": ")[0] + ": " not in seen) or "없음"
+
+
 def match_audit(cur: dict, audit: dict) -> tuple[dict, list[dict]]:
     """Pair essay sentences with audit rows by text, not by any number the checker wrote."""
     from validate_and_build_docx import split_sentences
-    norm = lambda t: re.sub(r"\W", "", t)
     rows = {norm(x["sentence"]): x for x in audit["sentences"]}
     paired, used = {}, set()
     for n, c in cur.items():
@@ -214,6 +285,19 @@ def match_audit(cur: dict, audit: dict) -> tuple[dict, list[dict]]:
                 line.append((t, rows.get(k)))
             paired[n].append(line)
     return paired, [x for k, x in rows.items() if k not in used and x["wrong"].strip()]
+
+
+def surface(h: dict, by_q: dict, cur: dict) -> dict[int, list[str]]:
+    """Length, banned words and symbols: code knows these now, so the rewrite can fix them instead of a later repair."""
+    from validate_and_build_docx import check, split_sentences
+    lims = {b["q_num"]: b["char_limit"] for b in h["question_blueprints"]}
+    qs = []
+    for n, c in cur.items():
+        paras = [x.replace("\n", " ") for x in c["text"].split("\n\n")]
+        qs.append({"q_num": n, "header": by_q[n]["prompt"], "char_limit": dict(lims[n]), "trace": [["R"] * len(split_sentences(x)) for x in paras],
+                   "paragraphs": [f"[{c['title']}]\n{paras[0]}", *paras[1:]]})
+    errors = check({"questions": qs}, h)[0]
+    return {n: [f"- 검사 오류: {e}" for e in errors if e.startswith(f"Q{n}:")] for n in cur}
 
 
 def draft_md(title: str, qs: list[dict], cur: dict, paired: dict) -> str:
@@ -254,50 +338,114 @@ def main() -> int:
     by_q = {q["n"]: q for q in qs}
     draft = a.work / "draft.md"
     try:
+        ns = set(by_q)
         # 1. write: independent drafts (the invisible variant number only separates the cache entries)
+        eng.say(f"{t['company']} {len(qs)}문항 시작 (보통 {8 + 5 * len(qs) // 2}~{14 + 3 * len(qs)}분)")
         p = WRITE.format(questions="\n\n".join(map(q_block, qs)), **common)
-        drafts = [by_n(x) for x in eng.ask_all([(f"1-write{i}", p + "\n" * i, WRITE_SCHEMA) for i in range(1, a.drafts + 1)])]
-        # 2. read: sees prompts and texts only. 3. rewrite with that reaction, then let another reader choose before or after
-        ask_reader = lambda name, vs: eng.ask(name, READ.format(essays=essays_md(qs, vs), k=len(vs), **common), READ_SCHEMA)
-        rewrite = lambda name, form, extra="": cur | by_n(eng.ask(name, form.format(questions="\n\n".join(
-            q_block(by_q[n], f"\n네 답변:\n[{c['title']}]\n{c['text']}\n\n반응:\n" + ("\n".join(notes[n]) or "- 고칠 것 없음"))
-            for n, c in sorted(cur.items())) + extra, **common), WRITE_SCHEMA))
-        read = ask_reader("2-read", drafts)
+        drafts = [by_n(x) for x in eng.ask_all([(f"1-write{i}", p + "\n" * i, WRITE_SCHEMA, ns) for i in range(1, a.drafts + 1)])]
+        read_job = lambda name, vs, only=ns: (name, READ.format(essays=essays_md([q for q in qs if q["n"] in only], vs), k=len(vs), **common), READ_SCHEMA, set(only), len(vs))
+        again = lambda n: q_block(by_q[n], f"\n네 답변:\n[{cur[n]['title']}]\n{cur[n]['text']}\n\n반응:\n" + ("\n".join(notes[n]) or "- 고칠 것 없음"))
+
+        # Fact checks are kept per sentence: one that passed is not checked again unless it or the sentence before it changed.
+        checked, passed = {}, {n: {} for n in ns}
+
+        def changed(n: int, text: str) -> list[str]:
+            ss = sentences(text)
+            prevs = [""] + [norm(s) for s in ss[:-1]]
+            return [ss[i] for i in range(len(ss)) if passed[n].get(norm(ss[i]), (None,))[0] != prevs[i]]
+
+        def answer_md(n: int, text: str) -> str:
+            todo = changed(n, text)
+            return text + ("" if len(todo) == len(sentences(text)) else "\n\n대조할 문장:\n" + "\n".join(todo))
+
+        def audit_jobs(ver: dict) -> tuple[list, list]:
+            queue = []
+            for n in sorted(ver):
+                if checked.get(n, ("",))[0] == ver[n]["text"]:
+                    continue
+                if changed(n, ver[n]["text"]):
+                    queue.append(n)
+                else:  # only title, paragraph breaks, or a trailing sentence changed: reuse cached checks
+                    pairs, _ = match_audit({n: ver[n]}, {"sentences": [row for _, row in passed[n].values()]})
+                    checked[n] = (ver[n]["text"], pairs[n], [])
+            groups = [[n] for n in queue] if a.engine == "agy" else [queue] if queue else []
+            return groups, [("4-audit-Q" + "_".join(map(str, g)), AUDIT.format(essays="\n\n".join(
+                f"## 문항 {n}\n{by_q[n]['prompt']}\n\n사실:\n{by_q[n]['facts']}\n\n답변:\n{answer_md(n, ver[n]['text'])}" for n in g),
+                others=other_facts(h, [by_q[n] for n in g]), **common), AUDIT_SCHEMA) for g in groups]
+
+        def keep(ver: dict, groups: list, answers: list) -> None:
+            for g, x in zip(groups, answers):
+                fresh = {norm(r["sentence"]) for r in x["sentences"]}
+                old = [hit[1] for n in g for ss in [sentences(ver[n]["text"])] for i, s in enumerate(ss)
+                       if (hit := passed[n].get(norm(s))) and hit[0] == (norm(ss[i - 1]) if i else "") and norm(s) not in fresh]
+                pairs, orphans = match_audit({n: ver[n] for n in g}, {"sentences": old + x["sentences"]})
+                by_orphan = {n: [] for n in g}
+                for ox in orphans:
+                    tgt = g[0] if len(g) == 1 else max(g, key=lambda n: difflib.SequenceMatcher(None, norm(ox["sentence"]), norm(ver[n]["text"])).ratio())
+                    by_orphan[tgt].append(ox)
+                for n in g:
+                    checked[n] = (ver[n]["text"], pairs[n], by_orphan[n])
+                    flat = [item for line in pairs[n] for item in line]
+                    passed[n] = {norm(t): (norm(flat[i - 1][0]) if i else "", row) for i, (t, row) in enumerate(flat) if row and not row["wrong"].strip()}
+
+        # 2. read: sees prompts and texts only. 3. rewrite with that reaction, then another reader chooses before or after,
+        #    while the rewrite (which readers nearly always choose, and where most wrong facts come in) is already fact-checked
+        read = eng.ask(*read_job("2-read", drafts))
         cur, notes = choose(read, drafts)
+        for n, more in surface(h, by_q, cur).items():
+            notes[n] += more
         if any(notes.values()) or read["conflicts"]:
-            after = rewrite("3-fix", FIX, "\n\n전체를 이어 읽은 느낌:\n" + "\n".join(f"- {x}" for x in [f"이런 사람으로 떠올랐다: {read['person']}", *read["conflicts"]]))
-            read = ask_reader("3-reread", [cur, after])
+            after = cur | by_n(eng.ask("3-fix", FIX.format(questions="\n\n".join(again(n) for n in sorted(cur)) + "\n\n전체를 이어 읽은 느낌:\n" + "\n".join(
+                f"- {x}" for x in [f"이런 사람으로 떠올랐다: {read['person']}", *read["conflicts"]]), **common), WRITE_SCHEMA, ns))
+            groups, jobs = audit_jobs(after)
+            read, *answers = eng.ask_all([read_job("3-reread", [cur, after]), *jobs])
+            keep(after, groups, answers)
             cur, notes = choose(read, [cur, after])
-        left = [f"문항 {n}\n" + "\n".join(v) for n, v in sorted(notes.items()) if v]
+        left = notes
         # 4. facts, with at most two repairs
+        title = f"{t['company']} {re.sub(r'[(].*', '', t['role']).strip()} 자기소개서"
+        repaired = False
         for rnd in range(3):
             if rnd:
-                cur = rewrite(f"4-repair{rnd}", REPAIR)
-            essays = "\n\n".join(f"## 문항 {n}\n{by_q[n]['prompt']}\n\n사실:\n{by_q[n]['facts']}\n\n답변:\n{c['text']}" for n, c in sorted(cur.items()))
-            audit = eng.ask(f"4-audit{rnd}", AUDIT.format(essays=essays, **common), AUDIT_SCHEMA)
-            paired, orphans = match_audit(cur, audit)
-            draft.write_text(draft_md(f"{t['company']} {re.sub(r'[(].*', '', t['role']).strip()} 자기소개서", qs, cur, paired), encoding="utf-8")
+                bad = [n for n in sorted(notes) if notes[n]]
+                if not bad:  # an error no rewrite can fix
+                    break
+                repaired = True
+                groups = [[n] for n in bad] if a.engine == "agy" else [bad]
+                for x in eng.ask_all([(f"4-repair{rnd}-Q" + "_".join(map(str, g)), REPAIR.format(questions="\n\n".join(map(again, g)), **common), WRITE_SCHEMA, set(g)) for g in groups]):
+                    cur |= {n: c for n, c in by_n(x).items() if n in bad}
+            groups, jobs = audit_jobs(cur)
+            # 5. a repair may have cut something the question asked for, so a reader reports on the text as it is now
+            tail = [read_job("5-read", [cur], bad)] if rnd and a.engine == "agy" else []
+            answers = eng.ask_all(jobs + tail)
+            if tail:
+                left = left | choose(answers.pop(), [cur])[1]
+            keep(cur, groups, answers)
+            draft.write_text(draft_md(title, qs, cur, {n: checked[n][1] for n in cur}), encoding="utf-8")
             v = subprocess.run([sys.executable, "-X", "utf8", str(HERE / "validate_and_build_docx.py"), str(draft), "--handoff", str(a.handoff)],
                                capture_output=True, text=True, encoding="utf-8")
             code = [l[7:] for l in (v.stdout + v.stderr).splitlines() if l.startswith("[FAIL]")]
-            notes = {n: [f"- 사실과 다름: {t} / {row['wrong']}" for line in paired[n] for t, row in line if row and row["wrong"].strip()]
-                     + [f"- 사실과 다름: {x['sentence']} / {x['wrong']}" for x in orphans]
-                     + [f"- 사실 대조에서 빠진 문장: {t}" for line in paired[n] for t, row in line if row is None]
-                     + [f"- 검사 오류: {l}" for l in code if l.startswith(f"Q{n}")] for n in cur}
+            sizes = [l.strip() for l in v.stdout.splitlines() if re.match(r"\s+Q\d+: ", l)]
+            notes = {n: [f"- 사실과 다름: {t} / {row['wrong']}" for line in checked[n][1] for t, row in line if row and row["wrong"].strip()]
+                     + [f"- 사실과 다름: {x['sentence']} / {x['wrong']}" for x in checked[n][2]]
+                     + [f"- 사실 대조에서 빠진 문장: {t}" for line in checked[n][1] for t, row in line if row is None]
+                     + [f"- 검사 오류: {l}" for l in code if re.match(rf"Q{n}\b", l)] for n in cur}
             if not any(notes.values()) and not code:
                 break
-        # 5. a repair may have cut something the question asked for, so report on the text as it is now
-        if rnd:
-            read = ask_reader("5-read", [cur])
-            left = [f"문항 {n}\n" + "\n".join(v) for n, v in sorted(choose(read, [cur])[1].items()) if v]
+            eng.say(f"사실 확인 {rnd + 1}회: 고칠 곳 {sum(map(len, notes.values()))}개 (문항 {', '.join(str(n) for n in notes if notes[n])})")
+        if repaired and a.engine != "agy":
+            read = eng.ask(*read_job("5-read", [cur]))
+            left = choose(read, [cur])[1]
+        left = [f"문항 {n}\n" + "\n".join(v) for n, v in sorted(left.items()) if v]
         wrong = [x for v in notes.values() for x in v] or code
         print(f"{'사실 확인에서 남은 문제' if wrong else '완료'}: {draft}")
-        print("\n".join([*wrong, f"읽은 사람에게 떠오른 모습: {read['person']}"]))
+        print("\n".join([*wrong, *(f"글자 수 {x}" for x in sizes), f"읽은 사람에게 떠오른 모습: {read['person']}"]))
         if left or read["conflicts"]:
             print("아직 걸리는 곳 (직접 읽고 판단한다):\n" + "\n".join(left + [f"문항끼리: {c}" for c in read["conflicts"]]))
+        eng.say("끝")
         return 1 if wrong else 0
     except NeedAnswers as e:
-        print("NEEDS_ANSWER\n" + str(e))
+        print("NEEDS_ANSWER (답을 채운 뒤 같은 명령을 다시 실행하면 이어서 진행)\n" + str(e))
         return 3
 
 
@@ -309,5 +457,5 @@ if __name__ == "__main__":
         try:
             import updates
             updates.notice()
-        except ImportError:  # 이 스킬만 따로 설치한 경우
+        except ImportError:
             pass

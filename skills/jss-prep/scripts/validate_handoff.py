@@ -28,8 +28,9 @@ def faults(h: dict) -> list[str]:
     try:
         bank = {e["ev_id"]: {f["fact"] for f in e["facts"]} for e in json.loads(jss_config.require_bank().read_text(encoding="utf-8"))["evidence"]}
         t, users = h["target_profile"], h["unresolved_checks"]["user_confirmed_facts"]
-        text, verbs = {}, {}
+        text, verbs, names = {}, {}, set()
         for e in h["evidence_registry"]:
+            names |= {x for x in (e.get("source_org", ""), *e.get("source_aliases", [])) if x}
             verbs[e["ev_id"]] = e["forbidden_verbs"]
             for i, f in enumerate(e["allowed_facts"], 1):
                 text[f"{e['ev_id']}#{i}"] = f
@@ -69,6 +70,8 @@ def faults(h: dict) -> list[str]:
                 memo = " ".join(s.get(k) or "" for k in STORY)
                 if not s["refs"]:
                     out.append(f"{n} 「{s['about']}」: refs가 비어 있음")
+                for nm in sorted(names, key=len, reverse=True):  # '제조1팀' is a name, not a figure
+                    memo = memo.replace(nm, "")
                 if stray := numbers(memo) - numbers(" ".join(text.get(r, "") for r in s["refs"])):
                     out.append(f"{n} 「{s['about']}」: 숫자 {sorted(stray)}가 근거에 없음")
                 for v in {v for r in s["refs"] for v in verbs.get(r.split("#")[0], []) if v in memo}:

@@ -182,6 +182,59 @@ def count_length(text: str, mode: str) -> int:
     return len(text)
 
 
+PASTE_PARA = 230  # a web form's box is narrow: longer paragraphs read as one grey block
+
+
+def _short(body: str) -> list[str]:
+    """Cut a long paragraph at sentence ends into even pieces. Words never change."""
+    sents = [s for s in re.split(r"(?<=[.!?])\s+", body.strip()) if s]
+    k = -(-len(body) // PASTE_PARA)
+    if k < 2 or len(sents) < 2:
+        return [body.strip()]
+    out, goal = [""], len(body) / k
+    for s in sents:
+        if out[-1] and len(out) < k and len(out[-1]) + len(s) / 2 > goal:
+            out.append("")
+        out[-1] = f"{out[-1]} {s}".strip()
+    if len(out) > 1 and len(out[-1]) < 60:  # no one-line leftover
+        tail = out.pop()
+        out[-1] += " " + tail
+    return out
+
+
+def paste_text(paragraphs: list[str], cmax: int = 0, mode: str = "chars_with_spaces", strict_crlf: bool = True) -> tuple[str, str, int]:
+    """(text for the web form, layout name, characters over the limit).
+
+    Heading on its own line, short paragraphs, a blank line between them. When that does not fit, the blank lines go first.
+    Many sites count a line break as two characters, so a chars limit is checked that way too.
+    """
+    paras = []
+    for raw in paragraphs:
+        lines = [x.strip() for x in str(raw).replace("\r\n", "\n").replace("\r", "\n").split("\n") if x.strip()]
+        if lines and (m := re.match(r"^(\[[^\]]{4,40}\])[ \t]+(\S.+)$", lines[0])):
+            lines[:1] = [m.group(1), m.group(2)]
+        if lines:
+            paras.append(lines)
+    head = lambda x: bool(re.fullmatch(r"\[[^\]]{2,40}\]", x[0])) and len(x) > 1
+
+    def split(x: list[str]) -> list[str]:
+        h, body = (x[0] + "\n", x[1:]) if head(x) else ("", x)
+        if len(body) > 1:  # the writer already broke these lines on purpose
+            return [h + "\n".join(body)]
+        first, *rest = _short(body[0])
+        return [h + first, *rest]
+
+    short, whole = [s for x in paras for s in split(x)], ["\n".join(x) for x in paras]
+    gaps = "".join(("" if i == 0 else "\n\n" if head(x) else "\n") + t for i, (x, t) in enumerate(zip(paras, whole)))
+    for name, text in (("short", "\n\n".join(short)), ("spacious", "\n\n".join(whole)), ("subheading_gaps", gaps), ("single_newline", "\n".join(whole))):
+        size = count_length(text, mode)
+        if strict_crlf and mode == "chars_with_spaces":
+            size += text.count("\n")
+        if not cmax or size <= cmax:
+            return text, name, 0
+    return text, name, size - cmax
+
+
 def split_sentences(paragraph_body: str) -> list[str]:
     cleaned = re.sub(r"^\[[^\]]+\]\s*", "", paragraph_body.strip())
     parts = re.split(r"(?<=[.!?])\s+", cleaned)
@@ -321,10 +374,14 @@ def check(payload: dict, handoff: dict | None) -> tuple[list[str], list[str], li
         if mode not in COUNT_MODES:
             errors.append(f"Q{n}: count_mode '{mode}'는 없음 (가능: {sorted(COUNT_MODES)})")
         lim["count_mode"] = mode
-        size, cmax, cmin = count_length(body, mode), int(lim.get("max", 0)), int(lim.get("min", 0))
-        summary.append(f"Q{n}: {size}" + (f" / {cmax} ({size / cmax:.0%})" if cmax else "") + f" [{mode}]")
-        if cmax and size > cmax:
-            errors.append(f"Q{n}: {size - cmax} 초과 ({size}/{cmax}) — 이야기 하나나 문장 하나를 통째로 뺀다. 두 사실을 한 문장에 구겨 넣지 않는다")
+        cmax, cmin = int(lim.get("max", 0)), int(lim.get("min", 0))
+        q["paste"], layout, over = paste_text(paras, cmax, mode if mode in COUNT_MODES else "chars_with_spaces")
+        size = count_length(q["paste"], mode)
+        summary.append(f"Q{n}: {size}" + (f" / {cmax} ({size / cmax:.0%})" if cmax else "") + f" [{mode}]"
+                       + ("" if layout == "short" else " — 분량이 꽉 차 문단 사이 빈 줄을 줄임" if not over else ""))
+        if over:
+            note = ", 줄바꿈은 두 글자로 셈" if mode in ("chars_with_spaces", "bytes_euckr") else ""
+            errors.append(f"Q{n}: {over} 초과 ({size}/{cmax}{note}) — 이야기 하나나 문장 하나를 통째로 뺀다. 두 사실을 한 문장에 구겨 넣지 않는다")
         if size < cmin:
             errors.append(f"Q{n}: 공고가 정한 최소 {cmin}보다 짧음 ({size})")
         blocked = BLACKLIST_TERMS + h.get("global_guardrails", {}).get("site_mismatch_blocklist", [])
@@ -341,6 +398,8 @@ def check(payload: dict, handoff: dict | None) -> tuple[list[str], list[str], li
         for i, (para, refs_of) in enumerate(zip(paras, trace), 1):
             for j, (s, ref) in enumerate(zip(split_sentences(para), refs_of), 1):
                 tag, refs = f"Q{n}-P{i}-S{j}", parse_refs(ref)
+                if len(refs) > 1:  # 'EV-..#1+R': the real source decides what the sentence may say
+                    refs = [r for r in refs if r != "R"] or ["R"]
                 own = refs == ["R"]
                 if not refs or (not own and any(not REF_RE.match(r) for r in refs)):
                     errors.append(f"{tag}: 출처 '{ref}' 형식 오류 (EV-xx-yy#n, USER#n, CO-xx, R)")
@@ -351,7 +410,7 @@ def check(payload: dict, handoff: dict | None) -> tuple[list[str], list[str], li
                 src = " ".join(ref_text.get(r, "") for r in refs)
                 if h:
                     plain = re.sub(r"(?:Annex|ISO|별표)\s*\d+", "", s)
-                    for nm in filter(None, names):  # '제조1팀' is a name, not a figure
+                    for nm in sorted(filter(None, names), key=len, reverse=True):  # '제조1팀' is a name, not a figure
                         plain = plain.replace(nm, "")
                     if stray := numbers(plain) - (known if own else numbers(src)):
                         errors.append(f"{tag}: 숫자 {sorted(stray)}가 {ref}에 없음: '{s[:50]}'")
